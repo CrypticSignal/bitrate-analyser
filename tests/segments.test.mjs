@@ -68,3 +68,18 @@ test('folder paths are resolved relative to the selected manifest', () => {
   );
   assert.equal(result.average_mbps, 1);
 });
+
+test('HLS EXT-X-MAP byte range defaults omitted offset to 0 and manifest paths allow #', () => {
+  const [r] = parseHls('#EXTM3U\n#EXT-X-MAP:URI="init.mp4",BYTERANGE="100"\n#EXTINF:1,\nseg.m4s');
+  assert.deepEqual(r.initialization[0].range, { offset: 0, length: 100 });
+  const result = analyzeSegments(
+    r,
+    [
+      { name: 'init.mp4', webkitRelativePath: 'clip #1/init.mp4', size: 200 },
+      { name: 'seg.m4s', webkitRelativePath: 'clip #1/seg.m4s', size: 125000 },
+    ],
+    'clip #1/media.m3u8',
+  );
+  assert.equal(result.initialization_bytes, 100);
+  assert.equal(result.average_mbps, 1);
+});

@@ -81,3 +81,20 @@ export function clockTime(seconds, decimals = 0, hours = false) {
   const s = (total % 60).toFixed(decimals).padStart(decimals ? decimals + 3 : 2, '0');
   return hours ? `${sign}${h}:${String(m).padStart(2, '0')}:${s}` : `${sign}${h * 60 + m}:${s}`;
 }
+
+const RATE_STEPS = [1, 1.5, 2, 2.5, 5, 10];
+
+/**
+ * Round Y-axis ticks from 0 up to a ceiling above `maxValue`. Returns { max, ticks }.
+ */
+export function bitrateAxis(maxValue, targetTicks = 4) {
+  const ceiling = Math.max(maxValue * 1.05, 0.001);
+  const roughStep = ceiling / targetTicks;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const normalized = roughStep / magnitude;
+  const nice = RATE_STEPS.find((candidate) => candidate >= normalized) ?? 10;
+  const step = nice * magnitude;
+  const count = Math.max(1, Math.ceil(ceiling / step - 1e-9));
+  const ticks = Array.from({ length: count + 1 }, (_, i) => Number((i * step).toPrecision(12)));
+  return { max: ticks.at(-1), ticks };
+}

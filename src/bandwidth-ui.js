@@ -38,10 +38,21 @@ function calculateEstimate() {
 /** Adds or replaces sources ([key, label, value] entries) and selects `preferred`. */
 function updateSources(entries, preferred) {
   for (const [key, label, value] of entries) sources.set(key, { label, value });
-  $('bandwidth-source').replaceChildren(
-    ...[...sources].map(([key, source]) => new Option(source.label, key)),
-  );
-  $('bandwidth-source').value = preferred;
+  rebuildOptions(preferred);
+}
+
+function removeSources(keys) {
+  let removed = false;
+  for (const key of keys) removed = sources.delete(key) || removed;
+  if (!removed) return;
+  rebuildOptions($('bandwidth-source').value);
+}
+
+function rebuildOptions(preferred) {
+  const select = $('bandwidth-source');
+  select.replaceChildren(...[...sources].map(([key, source]) => new Option(source.label, key)));
+  if (sources.has(preferred)) select.value = preferred;
+  else if (select.options.length) select.selectedIndex = 0;
   render();
 }
 
@@ -54,6 +65,7 @@ window.addEventListener('bitrate-result', ({ detail: result }) =>
     'media-peak',
   ),
 );
+window.addEventListener('bitrate-clear', () => removeSources(['media-peak', 'media-average']));
 window.addEventListener('segment-result', ({ detail: result }) =>
   updateSources(
     [
@@ -63,6 +75,7 @@ window.addEventListener('segment-result', ({ detail: result }) =>
     'segment-peak',
   ),
 );
+window.addEventListener('segment-clear', () => removeSources(['segment-peak', 'segment-average']));
 for (const id of ['bandwidth-source', 'overhead', 'headroom']) {
   $(id).addEventListener('input', render);
 }

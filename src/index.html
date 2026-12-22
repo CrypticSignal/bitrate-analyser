@@ -14,8 +14,8 @@
   <body>
     <header>
       <a href="./" class="brand">
-        <span class="brand-icon">▥</span>
-        Bitrate Analyser
+        <span class="brand-icon" aria-hidden="true">▥</span>
+        <h1 class="brand-title">Bitrate Analyser</h1>
         <span class="badge">WASM</span>
       </a>
       <span class="header-note">A closer look at your media</span>
@@ -25,7 +25,7 @@
         <aside>
           <form id="analysis-form">
             <div class="panel-heading">
-              <span class="step">01</span>
+              <span class="step" aria-hidden="true">01</span>
               <h2>Source & settings</h2>
             </div>
             <label class="dropzone" id="dropzone">
@@ -36,7 +36,7 @@
                 accept="audio/*,video/*,.mkv,.ts,.m2ts,.flac,.avi"
                 required
               />
-              <span class="upload-icon">↑</span>
+              <span class="upload-icon" aria-hidden="true">↑</span>
               <strong id="file-name">Drop a media file here</strong>
               <span id="file-size">or click to browse</span>
               <small>Audio or video · stays on your device</small>
@@ -104,8 +104,11 @@
             </div>
             <button class="primary" id="analyze" type="submit">
               Analyze media
-              <span>↗</span>
+              <span aria-hidden="true">↗</span>
             </button>
+            <p class="hint" id="cache-note" hidden>
+              Settings changed · packet scan is cached, so recalculating is instant.
+            </p>
             <button id="cancel" type="button" hidden>Cancel analysis</button>
             <p class="privacy">
               Your file stays on your device. Analysis runs in your browser; nothing is uploaded.
@@ -136,12 +139,13 @@
                   <input type="checkbox" id="filled" checked />
                   Fill area
                 </label>
-                <button id="export-svg" disabled>↓ SVG</button>
+                <button id="reset-zoom" type="button" hidden>Reset zoom</button>
+                <button id="export-svg" type="button" disabled>↓ SVG</button>
               </div>
             </div>
             <div id="chart" class="chart">
               <div class="empty" id="empty">
-                <span class="empty-wave">▂ ▅ ▃ █ ▆ ▂ ▄ ▇ ▃</span>
+                <span class="empty-wave" aria-hidden="true">▂ ▅ ▃ █ ▆ ▂ ▄ ▇ ▃</span>
                 <h3>Your media, in detail.</h3>
                 <p>Choose a local file and start an analysis to reveal its bitrate profile.</p>
               </div>
@@ -156,7 +160,7 @@
             </div>
             <div class="chart-caption">
               <span>
-                <i class="legend-dot"></i>
+                <i class="legend-dot" aria-hidden="true"></i>
                 <span id="legend">Selected stream</span>
               </span>
               <span id="chart-caption">Packet sizes · decimal bitrate units</span>
@@ -173,12 +177,12 @@
               <strong id="average">—</strong>
               <small id="average-note">Across analyzed intervals</small>
             </article>
-            <article>
+            <article id="peak-card">
               <span>Peak bitrate</span>
               <strong id="peak">—</strong>
               <small id="peak-note">Maximum interval bitrate</small>
             </article>
-            <article>
+            <article id="minimum-card">
               <span>Minimum bitrate</span>
               <strong id="minimum">—</strong>
               <small id="minimum-note">Minimum interval bitrate</small>
@@ -193,8 +197,8 @@
               <dl id="details"></dl>
             </div>
             <div class="exports">
-              <button id="export-json" disabled>↓ Export JSON</button>
-              <button id="export-csv" disabled>↓ Export CSV</button>
+              <button id="export-json" type="button" disabled>↓ Export JSON</button>
+              <button id="export-csv" type="button" disabled>↓ Export CSV</button>
             </div>
           </div>
           <details class="file-info bandwidth-panel">
@@ -222,7 +226,7 @@
               other tracks. Buffering, bursts within intervals, and segment download deadlines can
               require more bandwidth.
             </p>
-            <button id="bandwidth-export" disabled>↓ Estimate JSON</button>
+            <button id="bandwidth-export" type="button" disabled>↓ Estimate JSON</button>
           </details>
           <div id="gop-panel" hidden>
             <h3>GOP statistics</h3>
@@ -277,6 +281,7 @@
         </p>
         <div id="segment-output" hidden>
           <p id="segment-summary"></p>
+          <div id="segment-chart" class="segment-chart"></div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -292,7 +297,7 @@
             </table>
           </div>
         </div>
-        <button id="segment-export" disabled>↓ Segment CSV</button>
+        <button id="segment-export" type="button" disabled>↓ Segment CSV</button>
       </details>
       <footer>
         <span>BITRATE ANALYSER</span>

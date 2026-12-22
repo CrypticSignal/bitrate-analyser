@@ -13,6 +13,15 @@ export function formatNumber(value, digits = 2) {
   });
 }
 
+/** Formats a byte count using decimal units (B, KB, MB, GB) to match bitrate units. */
+export function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1e3) return `${Math.round(bytes).toLocaleString()} B`;
+  if (bytes < 1e6) return `${formatNumber(bytes / 1e3, 1)} KB`;
+  if (bytes < 1e9) return `${formatNumber(bytes / 1e6, 2)} MB`;
+  return `${formatNumber(bytes / 1e9, 2)} GB`;
+}
+
 /** Saves `content` as a file through a temporary download link. */
 export function downloadFile(content, type, filename) {
   const url = URL.createObjectURL(new Blob([content], { type }));

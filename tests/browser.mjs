@@ -304,9 +304,19 @@ async function testDashParsing(page) {
       'DASH list / BaseURL / byte ranges',
     );
 
+    // Repeating fraction (2 / (2000/3000)) must not create a phantom 4th segment; 0Y0M0D and %d/%04x work.
+    const repeating =
+      '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" mediaPresentationDuration="P0Y0M0DT0H0M2S"><Period><AdaptationSet contentType="video">' +
+      '<SegmentTemplate timescale="3000" duration="2000" startNumber="0" media="seg-$Number%d$-$Number%04x$.m4s"/><Representation id="v" bandwidth="1000000"/>' +
+      tail;
+    const repParsed = parseDash(repeating)[0];
+    check(repParsed.segments.length === 3, 'Repeating fraction must not add phantom segment');
+    check(repParsed.segments[0].uri === 'seg-0-0000.m4s', 'startNumber=0 and %d/%04x formatting');
+
     for (const xml of [
       '<MPD><Period/><Period/></MPD>',
       '<MPD type="dynamic"><Period/></MPD>',
+      '<MPD mediaPresentationDuration="P1Y"><Period><AdaptationSet><Representation id="v"><SegmentTemplate duration="1" media="a$Number$.m4s"/></Representation></AdaptationSet></Period></MPD>',
       '<broken>',
     ]) {
       let failed = false;
@@ -344,6 +354,7 @@ async function testSegmentAndBandwidthPanels(page) {
     await page.locator('#segment-summary').innerText(),
     /1\.333 Mbps average · 2 Mbps peak/,
   );
+  assert.equal(await page.locator('#segment-chart svg').count(), 1);
   assert.equal(await page.locator('#segment-rows tr').count(), 2);
 
   // The segment peak (2 Mbps) becomes the bandwidth source: 2 × 1.05 × 1.2 = 2.52.
@@ -360,6 +371,17 @@ async function testSegmentAndBandwidthPanels(page) {
 
   const segmentCsv = await download(page, 'segment-export');
   assert.equal(segmentCsv.suggestedFilename(), 'segment-bitrates.csv');
+
+  // Selecting an invalid segment package shows an error state and clears stale bandwidth sources.
+  await page.locator('#segment-files').setInputFiles([
+    {
+      name: 'broken.m3u8',
+      mimeType: 'application/vnd.apple.mpegurl',
+      buffer: Buffer.from('nope'),
+    },
+  ]);
+  await page.locator('#segment-status.error').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#bandwidth-source option').count(), 0);
 }
 
 async function testMetadataProbe(page) {
@@ -588,11 +610,18 @@ async function testFileInformation(page) {
     ),
     'A newly chosen file shows its information above chart again',
   );
+  // Switching files clears stale results, disables exports, and removes old media bandwidth sources.
+  assert.equal(await page.locator('#empty').isVisible(), true);
+  assert.equal(await page.locator('#peak').innerText(), '—');
+  assert.equal(await page.locator('#export-json').isDisabled(), true);
+  assert.equal(await page.locator('#bandwidth-source option').count(), 0);
   await chooseFile(page, multi);
 }
 
 async function testStreamSelection(page) {
   assert.equal(await page.locator('#stream').inputValue(), 'auto');
+  assert.match(await page.locator('#stream').innerText(), /160×90/);
+  assert.match(await page.locator('#stream').innerText(), /default/);
   await page.locator('#stream').selectOption('combined');
   assert.equal(await page.locator('#pairing').isVisible(), true);
   await page.locator('#audio-track').selectOption('1');
@@ -601,7 +630,9 @@ async function testStreamSelection(page) {
   assert.equal(await page.locator('#audio-track').inputValue(), '1');
 
   await page.locator('#stream').selectOption('2');
+  assert.equal(await page.locator('#cache-note').isVisible(), true);
   await analyzeInUi(page);
+  assert.equal(await page.locator('#cache-note').isVisible(), false);
   assert.match(await page.locator('#details').innerText(), /#2.*audio/);
 
   await chooseFile(page, audio);
@@ -621,6 +652,7 @@ async function testAutoAnalysisAndChart(page) {
   assert.equal(await page.locator('[name=timestamp]:checked').inputValue(), 'dts');
   assert.equal(await page.locator('#progress-bar').evaluate((bar) => bar.value), 100);
   assert.equal(await page.locator('#progress-label').innerText(), 'Analysis complete · 100%');
+  assert.equal(await page.locator('#chart .average-guide').count(), 1);
 
   // Comparison must work after the default Auto analysis, without another Analyze.
   const selectedAverage = await page.locator('#whole-average').innerText();
@@ -632,7 +664,7 @@ async function testAutoAnalysisAndChart(page) {
   assert.equal(await page.locator('#chart path[data-series]').count(), 1);
 
   assert.equal(await page.locator('#filled').isChecked(), true);
-  assert.ok((await page.locator('#chart path[data-interval-fill]').count()) > 0);
+  assert.equal(await page.locator('#chart path[data-interval-fill]').count(), 1);
   await page.locator('#filled').uncheck();
   assert.equal(await page.locator('#chart path[data-interval-fill]').count(), 0);
   await page.locator('#filled').check();
@@ -666,6 +698,28 @@ async function testTooltip(page) {
   assert.equal(await page.locator('#tooltip-range').textContent(), '0–1 s');
   await endMarker.hover();
   assert.equal(await page.locator('#tooltip-range').textContent(), '0–1 s');
+
+  // Keyboard navigation steps through intervals and Escape dismisses the tooltip.
+  await page.locator('#chart svg').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#tooltip-range').textContent(), '1–2 s');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#tooltip').isVisible(), false);
+
+  // Clicking the Peak metric card spotlights that interval on the chart.
+  await page.locator('#peak-card').click();
+  assert.equal(await page.locator('#tooltip').isVisible(), true);
+  assert.equal(await page.locator('#interval-highlight').getAttribute('visibility'), 'visible');
+
+  // Mouse drag zooms into a sub-range and Reset zoom restores the full timeline.
+  const box = await page.locator('#chart svg').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
+  await page.mouse.up();
+  assert.equal(await page.locator('#reset-zoom').isVisible(), true);
+  await page.locator('#reset-zoom').click();
+  assert.equal(await page.locator('#reset-zoom').isVisible(), false);
 }
 
 async function testCardsAndDetails(page) {
@@ -706,7 +760,11 @@ async function testCombinedComparison(page) {
     /video_bytes,audio_bytes,video_bitrate_mbps,audio_bitrate_mbps/,
   );
   const svg = await download(page, 'export-svg');
-  assert.match(await readFile(await svg.path(), 'utf8'), /data-series="audio"/);
+  const svgText = await readFile(await svg.path(), 'utf8');
+  assert.match(svgText, /data-series="audio"/);
+  assert.match(svgText, /bframes\.mp4/);
+  assert.match(svgText, /Video/);
+  assert.doesNotMatch(svgText, /id="interval-highlight"/);
   await assertNoHorizontalScroll(page);
 }
 
@@ -726,6 +784,8 @@ async function testGopAndExports(page) {
   await page.locator('#mode').selectOption('gop');
   await analyzeInUi(page);
   assert.ok((await page.locator('#gop-body tr').count()) > 0);
+  await page.locator('#gop-body tr').first().click();
+  assert.equal(await page.locator('#tooltip').isVisible(), true);
   assert.equal(await page.locator('#compare').isDisabled(), true);
   await page.locator('#filled').check();
   await page.locator('#chart svg').hover();
