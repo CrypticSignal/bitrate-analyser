@@ -88,11 +88,25 @@ export function analyze(
 
 /** Drops packets without a usable time or size and sorts the rest by time. */
 function validPackets(input) {
-  return input
-    .filter((packet) => Number.isFinite(packet.time) && Number.isFinite(packet.size))
-    .filter((packet) => packet.size >= 0)
-    .map((packet) => ({ ...packet, duration: Math.max(0, finiteNumber(packet.duration)) }))
-    .sort((a, b) => a.time - b.time);
+  const packets = [];
+  let sorted = true;
+  let previousTime = -Infinity;
+  for (const packet of input) {
+    if (!Number.isFinite(packet.time) || !Number.isFinite(packet.size) || packet.size < 0) {
+      continue;
+    }
+    if (packet.time < previousTime) sorted = false;
+    previousTime = packet.time;
+    packets.push({
+      time: packet.time,
+      size: packet.size,
+      duration: Math.max(0, finiteNumber(packet.duration)),
+      keyframe: Boolean(packet.keyframe),
+      media_type: packet.media_type,
+    });
+  }
+  if (!sorted) packets.sort((a, b) => a.time - b.time);
+  return packets;
 }
 
 /** The latest packet end. It can be later than the last packet's timestamp. */
@@ -231,7 +245,13 @@ function positiveOrNull(value) {
 }
 
 function numberOrNull(value) {
-  return value === undefined ? null : finiteNumber(value);
+  return finiteNumber(value, null);
+}
+
+function cleanTag(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
 }
 
 /** Parses a frame rate such as '30000/1001'; unknown rates become 0. */
@@ -263,6 +283,8 @@ export function normalizeMetadata(data) {
       height: numberOrNull(stream.height),
       sample_rate: stream.sample_rate ?? null,
       channels: numberOrNull(stream.channels),
+      language: cleanTag(stream.tags?.language),
+      title: cleanTag(stream.tags?.title),
     }));
   if (!streams.length) {
     throw new Error(
@@ -282,6 +304,32 @@ export function normalizeMetadata(data) {
   };
 }
 
+/**
+ * Splits one line of FFprobe's compact output on unescaped '|' separators and unescapes
+ * compact escape sequences (\\, \|, \n, \r).
+ */
+export function splitCompactLine(line) {
+  const trimmed = line.trim();
+  const parts = [];
+  let current = '';
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\' && i + 1 < trimmed.length) {
+      const next = trimmed[++i];
+      if (next === 'n') current += '\n';
+      else if (next === 'r') current += '\r';
+      else current += next;
+    } else if (ch === '|') {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts;
+}
+
 /** Turns 'key=value' strings from FFprobe's compact output into an object. */
 export function parseCompactFields(parts) {
   const fields = {};
@@ -299,7 +347,7 @@ export function parseCompactFields(parts) {
  * usable time or size.
  */
 export function parsePacket(line, timestamp, fps = 0) {
-  const record = packetRecord(parseCompactFields(line.trim().split('|')));
+  const record = packetRecord(parseCompactFields(splitCompactLine(line)));
   return record && timedPacket(record, timestamp, fps);
 }
 

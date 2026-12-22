@@ -3,12 +3,17 @@
    --------------------------------------------------------------------------------------------- */
 
 :root {
-  font-family: 'DM Sans', system-ui, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
   color: #dce5e3;
   background: #10191b;
   font-synthesis: none;
   color-scheme: dark;
-  --muted: #8a9b9b;
+  --muted: #98aba8;
   --line: #2b393b;
   --accent: #baf28a;
 }
@@ -51,16 +56,19 @@ button:disabled {
 button:not(.primary) {
   background: #202e30;
   border: 1px solid #3a494a;
-  color: #c3d0c9;
+  color: #d0ddd6;
   border-radius: 4px;
-  padding: 8px 10px;
-  font-size: 10px;
+  padding: 8px 11px;
+  font-size: 12px;
 }
 
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+.chart svg:focus-visible,
+.metrics article.interactive:focus-visible,
+#gop-body tr:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
@@ -69,28 +77,26 @@ select {
   border: 1px solid #3a4849;
   border-radius: 5px;
   background: #101b1d;
-  padding: 11px 8px;
+  padding: 10px 8px;
   color: #dbe3de;
   width: 100%;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 h2 {
-  font:
-    500 20px 'Space Grotesk',
-    system-ui,
-    sans-serif;
+  font-size: 20px;
+  font-weight: 500;
   margin: 0;
 }
 
 h3 {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   margin: 0;
 }
 
 dl {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   display: grid;
   grid-template-columns: auto auto;
@@ -99,13 +105,14 @@ dl {
 
 dd {
   margin: 0;
-  color: #c6d3ca;
+  color: #d0ddd5;
+  font-variant-numeric: tabular-nums;
 }
 
 .hint {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
-  line-height: 1.6;
+  line-height: 1.55;
   margin-top: 7px;
 }
 
@@ -123,7 +130,6 @@ header {
 }
 
 .brand {
-  font-family: 'Space Grotesk', system-ui, sans-serif;
   color: #e9eeeb;
   text-decoration: none;
   font-weight: 600;
@@ -131,6 +137,11 @@ header {
   align-items: center;
   gap: 12px;
   font-size: 21px;
+}
+
+.brand-title {
+  font: inherit;
+  margin: 0;
 }
 
 .brand-icon {
@@ -145,7 +156,7 @@ header {
 }
 
 .badge {
-  font-size: 10px;
+  font-size: 11px;
   border: 1px solid #46594b;
   color: var(--accent);
   padding: 4px 6px;
@@ -154,7 +165,7 @@ header {
 }
 
 .header-note {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -178,8 +189,8 @@ footer {
   display: flex;
   justify-content: space-between;
   gap: 15px;
-  color: #71877e;
-  font-size: 9px;
+  color: #8fa39d;
+  font-size: 11px;
 }
 
 footer span:first-child {
@@ -206,14 +217,14 @@ aside {
 }
 
 .panel-heading h2 {
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .step {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--accent);
   border: 1px solid #435742;
-  padding: 5px;
+  padding: 4px 6px;
   border-radius: 4px;
 }
 
@@ -264,20 +275,20 @@ aside {
 }
 
 .dropzone strong {
-  font-size: 12px;
+  font-size: 13px;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
 .dropzone span:not(.upload-icon) {
-  font-size: 11px;
-  color: #a8b6b2;
+  font-size: 12px;
+  color: #b4c3bf;
 }
 
 .dropzone small {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
-  margin-top: 5px;
+  margin-top: 4px;
 }
 
 .upload-icon {
@@ -292,15 +303,15 @@ aside {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  font-size: 11px;
-  margin-top: 23px;
+  gap: 8px;
+  font-size: 13px;
+  margin-top: 21px;
 }
 
 .field small {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 /* PTS / DTS toggle: radio buttons styled as a two-part switch. */
@@ -342,9 +353,9 @@ aside {
 .check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   margin-top: 21px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 #analysis-progress {
@@ -353,10 +364,11 @@ aside {
 
 #progress-label {
   display: block;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--muted);
   margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 #progress-bar {
@@ -375,9 +387,15 @@ aside {
   color: #142014;
   border: 0;
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   margin-top: 23px;
+}
+
+#cache-note {
+  color: var(--accent);
+  margin-top: 8px;
+  margin-bottom: 0;
 }
 
 #cancel {
@@ -386,9 +404,9 @@ aside {
 }
 
 .privacy {
-  color: #7d908c;
-  font-size: 10px;
-  line-height: 1.6;
+  color: #92a6a1;
+  font-size: 11px;
+  line-height: 1.55;
   margin: 14px 0 0;
 }
 
@@ -420,7 +438,7 @@ aside {
 }
 
 #file-info > summary {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 #file-streams {
@@ -436,7 +454,7 @@ aside {
 }
 
 #file-streams h4 {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   margin: 0 0 10px;
 }
@@ -447,7 +465,7 @@ aside {
 
 .bandwidth-panel > summary,
 .segment-panel > summary {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .bandwidth-panel input {
@@ -457,12 +475,14 @@ aside {
   border-radius: 5px;
   background: #101b1d;
   color: inherit;
+  font-size: 13px;
 }
 
 #bandwidth-value {
   color: var(--accent);
   font-size: 24px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .segment-panel {
@@ -477,13 +497,39 @@ aside {
 
 .segment-controls input {
   max-width: 100%;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 #segment-status,
 #segment-summary {
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+#segment-status.error {
+  padding: 10px 12px;
+  background: #392627;
+  border: 1px solid #9d6061;
+  border-radius: 5px;
+  color: #ffd2d2;
+}
+
+.segment-chart {
+  height: 220px;
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #142022;
+  padding: 0 8px;
+  margin-top: 12px;
+  overflow: hidden;
+}
+
+.segment-chart svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .segment-panel td:nth-child(2) {
@@ -520,7 +566,7 @@ aside {
 }
 
 .chart-actions label {
-  font-size: 10px;
+  font-size: 12px;
   display: flex;
   gap: 5px;
   align-items: center;
@@ -537,6 +583,12 @@ aside {
   width: 100%;
   height: 100%;
   display: block;
+  user-select: none;
+}
+
+.chart svg text,
+.segment-chart svg text {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Placeholder shown before the first analysis. */
@@ -566,22 +618,25 @@ aside {
 .empty h3 {
   margin: 20px 0 8px;
   color: #c5d2c8;
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .empty p {
-  max-width: 260px;
+  max-width: 280px;
   text-align: center;
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: 12px;
+  line-height: 1.6;
   color: var(--muted);
 }
 
-#chart #interval-highlight {
+#chart #interval-highlight,
+#chart #zoom-selection,
+.segment-chart .seg-highlight {
   pointer-events: none;
 }
 
-#chart #tooltip {
+#chart #tooltip,
+.segment-chart .seg-tooltip {
   position: absolute;
   z-index: 2;
   pointer-events: none;
@@ -594,13 +649,19 @@ aside {
   box-shadow: 0 4px 16px #0006;
   color: #dce5e3;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
-#tooltip-range {
+#tooltip-range,
+.seg-tooltip strong {
   display: block;
   color: var(--accent);
+}
+
+#compare-note {
+  padding: 0 20px;
 }
 
 /* Line colours match the series colours in chart.js. */
@@ -608,7 +669,7 @@ aside {
   display: flex;
   gap: 18px;
   padding: 8px 20px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .comparison-key span::before {
@@ -632,8 +693,8 @@ aside {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 9px;
-  color: #81968d;
+  font-size: 11px;
+  color: #93a8a1;
   border-top: 1px solid var(--line);
   padding: 14px 20px;
 }
@@ -662,30 +723,39 @@ aside {
 }
 
 .metrics article {
-  padding: 17px 13px;
+  padding: 17px 14px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #162123;
 }
 
+.metrics article.interactive {
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.metrics article.interactive:hover {
+  border-color: #5a7459;
+}
+
 .metrics article > span {
-  font-size: 10px;
-  color: #a1b2ac;
+  font-size: 12px;
+  color: #adbfb9;
   display: block;
 }
 
 .metrics strong {
   display: block;
-  font-family: 'Space Grotesk', system-ui, sans-serif;
   font-size: 25px;
   font-weight: 500;
-  margin: 13px 0 8px;
+  margin: 12px 0 8px;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
 .metrics strong em {
-  font-size: 10px;
-  color: #95a79f;
+  font-size: 12px;
+  color: #9fb2aa;
   font-style: normal;
   margin-left: 4px;
 }
@@ -695,9 +765,11 @@ aside {
 }
 
 .metrics small {
-  font-size: 9px;
-  color: #7b9089;
+  font-size: 11px;
+  color: #93a8a1;
   display: block;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
 #message:not(:empty) {
@@ -706,8 +778,8 @@ aside {
   background: #29312a;
   border: 1px solid #67754c;
   border-radius: 5px;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 #message.error {
@@ -724,10 +796,10 @@ aside {
 }
 
 .details p {
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--muted);
-  max-width: 500px;
+  max-width: 540px;
 }
 
 .exports {
@@ -738,8 +810,9 @@ aside {
 }
 
 #gop-summary {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .table-wrap {
@@ -751,8 +824,9 @@ aside {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 12px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 th,
@@ -765,7 +839,15 @@ th {
   position: sticky;
   top: 0;
   background: #1d2b2c;
-  color: #b8c7ba;
+  color: #c2d1c4;
+}
+
+#gop-body tr {
+  cursor: pointer;
+}
+
+#gop-body tr:hover {
+  background: #1c2c2e;
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -817,8 +899,15 @@ th {
   .field {
     margin-top: 16px;
   }
+  select,
+  .bandwidth-panel input {
+    font-size: 16px;
+  }
   .chart-toolbar {
     padding: 15px 12px;
+  }
+  #compare-note {
+    padding: 0 12px;
   }
   .chart-caption {
     padding: 12px;

@@ -4,8 +4,10 @@ import {
   analyze,
   normalizeMetadata,
   packetRecord,
+  parseCompactFields,
   parsePacket,
   playbackStreams,
+  splitCompactLine,
   timedPacket,
 } from '../src/analysis.js';
 
@@ -392,4 +394,35 @@ test('packet records keep both timestamps so either basis can be analysed later'
   assert.equal(timedPacket(record, 'pts').time, 0.08);
   assert.equal(timedPacket(record, 'dts'), false);
   assert.equal(packetRecord({ side_data_type: 'Skip Samples' }), null);
+});
+
+test('compact line splitting handles escaped backslashes and pipes', () => {
+  const [kind, ...parts] = splitCompactLine(
+    'stream|codec_long_name=Foo\\|Bar|tag:title=Dir\\\\|index=1',
+  );
+  assert.equal(kind, 'stream');
+  const fields = parseCompactFields(parts);
+  assert.equal(fields.codec_long_name, 'Foo|Bar');
+  assert.equal(fields['tag:title'], 'Dir\\');
+  assert.equal(fields.index, '1');
+});
+
+test('metadata preserves stream language/title tags and maps N/A dimensions to null', () => {
+  const r = normalizeMetadata({
+    streams: [
+      {
+        index: 0,
+        codec_type: 'audio',
+        width: 'N/A',
+        height: '',
+        channels: 'N/A',
+        tags: { language: ' eng ', title: ' Commentary ' },
+      },
+    ],
+  });
+  assert.equal(r.streams[0].width, null);
+  assert.equal(r.streams[0].height, null);
+  assert.equal(r.streams[0].channels, null);
+  assert.equal(r.streams[0].language, 'eng');
+  assert.equal(r.streams[0].title, 'Commentary');
 });

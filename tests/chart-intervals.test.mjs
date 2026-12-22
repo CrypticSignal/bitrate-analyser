@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bitrateAxis,
   clockTime,
   intervalAtTime,
   intervalBounds,
@@ -64,4 +65,11 @@ test('clock times round before splitting into minutes and seconds', () => {
   assert.equal(clockTime(59.96, 1), '1:00.0');
   assert.equal(clockTime(-75), '-1:15');
   assert.equal(clockTime(3725, 0, true), '1:02:05');
+});
+
+test('bitrate axis chooses clean round ticks above the peak rate', () => {
+  assert.deepEqual(bitrateAxis(0.19), { max: 0.2, ticks: [0, 0.05, 0.1, 0.15, 0.2] });
+  assert.deepEqual(bitrateAxis(1411.2), { max: 1500, ticks: [0, 500, 1000, 1500] });
+  assert.equal(bitrateAxis(0).ticks[0], 0);
+  assert.ok(bitrateAxis(0).max >= 0.001);
 });

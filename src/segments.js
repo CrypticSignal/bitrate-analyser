@@ -80,9 +80,13 @@ function parseHlsMap(attributeList) {
   if (!attributes.URI) throw new Error('Missing HLS initialization URI.');
   if (!attributes.BYTERANGE) return { uri: attributes.URI, range: undefined };
 
-  const [length, offset] = attributes.BYTERANGE.split('@').map(Number);
+  const parts = attributes.BYTERANGE.split('@');
+  if (parts.length > 2) throw new Error('Invalid HLS initialization byte range.');
+  const length = Number(parts[0]);
+  // Per RFC 8216 section 4.3.2.5, an omitted offset on EXT-X-MAP begins at byte 0.
+  const offset = parts.length === 2 ? Number(parts[1]) : 0;
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0) {
-    throw new Error('Initialization byte range needs an explicit offset.');
+    throw new Error('Invalid HLS initialization byte range.');
   }
   return { uri: attributes.URI, range: { length, offset } };
 }
@@ -130,15 +134,20 @@ function optionalByteRange(node, attribute) {
   return node.hasAttribute(attribute) ? parseByteRange(node.getAttribute(attribute)) : undefined;
 }
 
-/** Parses an ISO 8601 duration such as 'PT1H2M3.5S' into seconds. */
+/** Parses an ISO 8601 duration such as 'PT1H2M3.5S' or 'P0Y0M0DT0H1M30S' into seconds. */
 function parseIsoDuration(value) {
   if (!value) return null;
   const match =
-    /^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(
+    /^P(?:(\d+(?:\.\d+)?)Y)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(
       value,
     );
-  if (!match) throw new Error('Unsupported DASH presentation duration.');
-  const [, days, hours, minutes, seconds] = match.map((part) => Number(part || 0));
+  if (!match || value === 'P' || value === 'PT') {
+    throw new Error('Unsupported DASH presentation duration.');
+  }
+  const [, years, months, days, hours, minutes, seconds] = match.map((part) => Number(part || 0));
+  if (years > 0 || months > 0) {
+    throw new Error('Unsupported DASH presentation duration.');
+  }
   return days * 86400 + hours * 3600 + minutes * 60 + seconds;
 }
 
@@ -258,7 +267,7 @@ function expandTimeline(timelineNode, timescale, periodDuration, offset) {
       if (next?.hasAttribute('t')) end = Number(next.getAttribute('t'));
       else if (periodDuration !== null) end = periodDuration * timescale + offset;
       if (!Number.isFinite(end)) throw new Error('An open DASH timeline needs a period duration.');
-      repeat = Math.ceil((end - time) / ticks) - 1;
+      repeat = Math.ceil((end - time) / ticks - 1e-9) - 1;
     }
     if (
       !Number.isSafeInteger(repeat) ||
@@ -318,7 +327,10 @@ function segmentTemplateSegments(
   if (!attributes.media) throw new Error('Missing DASH media template.');
   if (!timings) timings = fixedDurationTimings(attributes.duration, timescale, periodDuration);
 
-  const startNumber = Number(attributes.startNumber || 1);
+  const startNumber = attributes.startNumber === undefined ? 1 : Number(attributes.startNumber);
+  if (!Number.isSafeInteger(startNumber) || startNumber < 0) {
+    throw new Error('Invalid DASH startNumber.');
+  }
   const expand = (template, index, time) =>
     expandTemplate(template, {
       RepresentationID: representation.getAttribute('id'),
@@ -342,28 +354,42 @@ function fixedDurationTimings(durationTicks, timescale, periodDuration) {
   if (periodDuration === null) {
     throw new Error('DASH duration template needs a presentation duration.');
   }
-  const segmentDuration = positive(durationTicks) / timescale;
-  const count = Math.ceil(periodDuration / segmentDuration);
+  const totalDuration = positive(periodDuration);
+  const ticks = positive(durationTicks);
+  const segmentDuration = ticks / timescale;
+  // Compare in ticks with a small epsilon so repeating decimals never add a phantom final segment.
+  const count = Math.max(1, Math.ceil((totalDuration * timescale) / ticks - 1e-9));
   if (count > MAX_SEGMENTS) throw new Error('Manifest exceeds 100,000 segments.');
   return Array.from({ length: count }, (_, i) => ({
-    time: i * Number(durationTicks),
+    time: i * ticks,
     // The last segment may be cut short by the end of the period.
-    duration: Math.min(segmentDuration, periodDuration - i * segmentDuration),
+    duration: Math.min(segmentDuration, Math.max(0, totalDuration - i * segmentDuration)),
   }));
 }
 
 /** Fills in a template such as 'seg-$Number%05d$.m4s'. '$$' is a literal '$'. */
 function expandTemplate(template, values) {
   return template.replace(
-    /\$\$|\$(RepresentationID|Bandwidth|Number|Time)(?:%0(\d+)d)?\$/g,
-    (match, key, width) => {
+    /\$\$|\$(RepresentationID|Bandwidth|Number|Time)(?:%(?:0(\d+))?([duxX]))?\$/g,
+    (match, key, width, format) => {
       if (match === '$$') return '$';
       const value = values[key];
       if (value === null || value === undefined) {
         throw new Error('Missing DASH template attribute.');
       }
       if (width && Number(width) > 20) throw new Error('Excessive DASH template padding.');
-      return String(value).padStart(Number(width) || 0, '0');
+      let formatted;
+      if (format === 'x' || format === 'X') {
+        const number = Number(value);
+        if (!Number.isSafeInteger(number) || number < 0) {
+          throw new Error('Invalid DASH template hex value.');
+        }
+        formatted = number.toString(16);
+        if (format === 'X') formatted = formatted.toUpperCase();
+      } else {
+        formatted = String(value);
+      }
+      return formatted.padStart(Number(width) || 0, '0');
     },
   );
 }
@@ -380,7 +406,8 @@ export function analyzeSegments(representation, files, manifestPath) {
     if (filesByPath.has(path)) throw new Error(`Duplicate selected path: ${path}`);
     filesByPath.set(path, file);
   }
-  const manifestUrl = new URL(manifestPath, LOCAL_BASE);
+  const encodedManifest = manifestPath.split('/').map(encodeURIComponent).join('/');
+  const manifestUrl = new URL(encodedManifest, LOCAL_BASE);
   const resolve = (entry) => resolveLocalFile(entry, filesByPath, manifestUrl);
 
   let time = 0;

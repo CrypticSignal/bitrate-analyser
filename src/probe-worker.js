@@ -17,24 +17,84 @@ import {
   packetRecord,
   parseCompactFields,
   playbackStreams,
-  timedPacket,
+  splitCompactLine,
 } from './analysis.js';
 import { scanProgress } from './progress.js';
 
 const ENGINE = '@ffmpeg/core@0.12.10';
 const MAX_PACKETS = 2_000_000;
 const PROGRESS_INTERVAL_MS = 150;
+const INITIAL_BUFFER_CAPACITY = 1024;
 
 const PACKET_ENTRIES = 'packet=stream_index,pts_time,dts_time,duration_time,size,flags';
 const METADATA_ENTRIES = [
   'stream=index,codec_name,codec_long_name,codec_tag_string,profile,codec_type,bit_rate,duration,width,height,avg_frame_rate,sample_rate,channels',
   'stream_disposition=attached_pic,default',
+  'stream_tags=language,title',
   'format=format_name,format_long_name,duration,bit_rate,start_time',
   'program_version=version',
 ].join(':');
 
 // The finished scan of this worker's file: { metadata, packetsByStream, version, packetCount }.
 let scan = null;
+
+/** Compact columnar storage for scanned packets so large files use far less worker memory. */
+function createPacketBuffer() {
+  let capacity = INITIAL_BUFFER_CAPACITY;
+  let length = 0;
+  let pts = new Float64Array(capacity);
+  let dts = new Float64Array(capacity);
+  let size = new Float64Array(capacity);
+  let duration = new Float64Array(capacity);
+  let keyframe = new Uint8Array(capacity);
+
+  function grow() {
+    capacity *= 2;
+    const growArray = (Type, source) => {
+      const next = new Type(capacity);
+      next.set(source);
+      return next;
+    };
+    pts = growArray(Float64Array, pts);
+    dts = growArray(Float64Array, dts);
+    size = growArray(Float64Array, size);
+    duration = growArray(Float64Array, duration);
+    keyframe = growArray(Uint8Array, keyframe);
+  }
+
+  return {
+    push(record) {
+      if (length === capacity) grow();
+      pts[length] = record.pts;
+      dts[length] = record.dts;
+      size[length] = record.size;
+      duration[length] = record.duration;
+      keyframe[length] = record.keyframe ? 1 : 0;
+      length++;
+    },
+    appendTimed(target, timestamp, fps, mediaType) {
+      const times = timestamp === 'pts' ? pts : dts;
+      const frameDuration = Number.isFinite(fps) && fps > 0 ? 1 / fps : 0;
+      let rejected = 0;
+      for (let i = 0; i < length; i++) {
+        const time = times[i];
+        const bytes = size[i];
+        if (!Number.isFinite(time) || bytes < 0) {
+          rejected++;
+          continue;
+        }
+        target.push({
+          time,
+          size: bytes,
+          duration: duration[i] || frameDuration,
+          keyframe: keyframe[i] === 1,
+          media_type: mediaType,
+        });
+      }
+      return rejected;
+    },
+  };
+}
 
 self.onmessage = async ({ data }) => {
   try {
@@ -188,7 +248,7 @@ function collectOutput(core, { timeline = {} }) {
       output.errors = (output.errors + '\n' + message).slice(-3000);
       return;
     }
-    const [kind, ...parts] = message.trim().split(/(?<!\\)\|/);
+    const [kind, ...parts] = splitCompactLine(message);
     const fields = parseCompactFields(parts);
     if (kind === 'packet') {
       output.packetCount++;
@@ -205,6 +265,10 @@ function collectOutput(core, { timeline = {} }) {
           attached_pic: Number(fields['disposition:attached_pic']),
           default: Number(fields['disposition:default']),
         },
+        tags: {
+          language: fields['tag:language'],
+          title: fields['tag:title'],
+        },
       });
     } else if (kind === 'format') {
       output.format = fields;
@@ -220,8 +284,12 @@ function addPacket(output, fields) {
   const packet = packetRecord(fields);
   if (packet === null) return;
   const index = Number(fields.stream_index);
-  if (!output.packetsByStream.has(index)) output.packetsByStream.set(index, []);
-  output.packetsByStream.get(index).push(packet);
+  let buffer = output.packetsByStream.get(index);
+  if (!buffer) {
+    buffer = createPacketBuffer();
+    output.packetsByStream.set(index, buffer);
+  }
+  buffer.push(packet);
 }
 
 /** Returns a function that posts scan progress, at most every PROGRESS_INTERVAL_MS. */
@@ -345,15 +413,8 @@ function packetsForTracks(tracks, packetsByStream, timestamp) {
   for (const track of tracks) {
     // A video packet without a duration lasts one frame at the average frame rate.
     const fps = track.type === 'video' ? track.fps : 0;
-    for (const record of packetsByStream.get(track.index) || []) {
-      const packet = timedPacket(record, timestamp, fps);
-      if (!packet) {
-        rejected++;
-        continue;
-      }
-      packet.media_type = track.type;
-      packets.push(packet);
-    }
+    const buffer = packetsByStream.get(track.index);
+    if (buffer) rejected += buffer.appendTimed(packets, timestamp, fps, track.type);
   }
   return { packets, rejected };
 }

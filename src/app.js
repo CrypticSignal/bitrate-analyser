@@ -1,7 +1,14 @@
 /** Main page: choosing a file and stream, running the probe worker, and showing the result. */
-import { canCompare, drawChart, hideTooltip } from './chart.js';
+import {
+  canCompare,
+  clearChartState,
+  drawChart,
+  hideTooltip,
+  highlightInterval,
+  serializeChartSvg,
+} from './chart.js';
 import { clearFileInfo, moveFileInfoBelowEstimate, showFileInfo } from './file-info.js';
-import { $, definitionItems, downloadFile, formatNumber, tableRow } from './ui.js';
+import { $, definitionItems, downloadFile, formatBytes, formatNumber, tableRow } from './ui.js';
 
 const WORKER_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_TABLE_ROWS = 500;
@@ -10,20 +17,47 @@ const results = document.querySelector('.results');
 // Read once from the page so the markup stays the only copy of these texts.
 const ANALYZE_LABEL = $('analyze').innerHTML;
 const SECONDS_HINT = $('partial-hint').textContent;
+const EMPTY_CHART_HTML = $('chart').innerHTML;
+const DEFAULT_COMPARE_NOTE = $('compare-note').textContent;
+const DEFAULT_LEGEND = $('legend').textContent;
+const DEFAULT_CAPTION = $('chart-caption').textContent;
+const DEFAULT_DETAIL_TEXT = $('detail-text').textContent;
+const DEFAULT_AVERAGE_NOTE = $('average-note').textContent;
+const DEFAULT_PEAK_NOTE = $('peak-note').textContent;
+const DEFAULT_MIN_NOTE = $('minimum-note').textContent;
 
 let result = null; // The latest analysis result.
 let fileMetadata = null; // Streams and format of the selected file.
 // The selected file's worker. After its first analysis it keeps the scanned packets, so changing
 // settings and analysing again skips the scan. Null when there is none.
 let worker = null;
+let hasScan = false; // Whether the current worker holds cached packets for the selected file.
 let running = false; // Whether the worker is handling a request.
 let activeTimer = null;
 let chartScrollFrame = null;
 let chartWidth = 0;
+let zoom = null;
 
 // ---------------------------------------------------------------------------------------------
 // Settings form
 // ---------------------------------------------------------------------------------------------
+
+function streamLabel(stream, includeType = true) {
+  const details = [];
+  if (stream.language && stream.language.toLowerCase() !== 'und') details.push(stream.language);
+  if (stream.title) details.push(stream.title);
+  if (stream.type === 'video' && stream.width && stream.height) {
+    details.push(`${stream.width}×${stream.height}`);
+  }
+  if (stream.type === 'audio' && stream.channels > 0) details.push(`${stream.channels} ch`);
+  if (stream.default) details.push('default');
+  if (stream.attached_picture) details.push('cover art');
+
+  const head = includeType
+    ? `#${stream.index} · ${stream.type} · ${stream.codec}`
+    : `#${stream.index} · ${stream.codec}`;
+  return details.length ? `${head} (${details.join(', ')})` : head;
+}
 
 function streamOptions(metadata) {
   const options = [new Option('Auto · first video, otherwise audio', 'auto')];
@@ -32,9 +66,7 @@ function streamOptions(metadata) {
     metadata.streams.some((stream) => stream.type === 'video' && !stream.attached_picture);
   if (hasVideo) options.push(new Option('Combined · default video + audio', 'combined'));
   for (const stream of metadata?.streams || []) {
-    options.push(
-      new Option(`#${stream.index} · ${stream.type} · ${stream.codec}`, String(stream.index)),
-    );
+    options.push(new Option(streamLabel(stream, true), String(stream.index)));
   }
   return options;
 }
@@ -55,9 +87,7 @@ function populatePairing(metadata, reset = false) {
     );
     select.replaceChildren(
       new Option(`Default / first ${type}`, 'default'),
-      ...tracks.map(
-        (stream) => new Option(`#${stream.index} · ${stream.codec}`, String(stream.index)),
-      ),
+      ...tracks.map((stream) => new Option(streamLabel(stream, false), String(stream.index))),
       ...(type === 'audio' ? [new Option('No audio', 'none')] : []),
     );
     const stillAvailable = [...select.options].some((option) => option.value === previous);
@@ -78,6 +108,10 @@ function updateMode() {
   $('partial-hint').textContent = gop
     ? 'GOP boundaries are determined by keyframe packet timestamps.'
     : SECONDS_HINT;
+}
+
+function onSettingsChanged() {
+  if (hasScan && result) $('cache-note').hidden = false;
 }
 
 function analysisRequest(file) {
@@ -103,11 +137,16 @@ function analysisRequest(file) {
 function runInWorker(request, { onMessage, errorMessage, timeoutMessage }) {
   worker ??= new Worker(new URL('./probe-worker.js', import.meta.url), { type: 'module' });
   const current = worker;
+  let lastStage = null;
   current.onmessage = ({ data }) => {
     if (worker !== current) return;
     if (data.type === 'progress') {
       showProgress(data);
-      $('message').textContent = data.message;
+      // Announce stage transitions in the polite live region without flooding it every 150 ms.
+      if (data.stage !== lastStage) {
+        lastStage = data.stage;
+        $('message').textContent = data.message;
+      }
     } else if (data.type === 'error') {
       fail(data.message, { keepWorker: data.packetsKept });
     } else {
@@ -129,6 +168,8 @@ function runInWorker(request, { onMessage, errorMessage, timeoutMessage }) {
 function stopWorker() {
   if (worker) worker.terminate();
   worker = null;
+  hasScan = false;
+  $('cache-note').hidden = true;
 }
 
 /** Ends the current request and resets the form controls. The worker is kept. */
@@ -174,6 +215,38 @@ function showProgress({ message, percent }) {
 // Choosing a file: reads its streams so the user can pick one
 // ---------------------------------------------------------------------------------------------
 
+/** Resets previous analysis outputs so switching files never leaves stale charts or exports. */
+function clearResult() {
+  result = null;
+  zoom = null;
+  clearChartState();
+  $('chart').innerHTML = EMPTY_CHART_HTML;
+  $('chart-title').textContent = 'Bitrate over time';
+  $('reset-zoom').hidden = true;
+  $('compare').disabled = true;
+  $('compare').checked = false;
+  $('comparison-key').hidden = true;
+  $('compare-note').textContent = DEFAULT_COMPARE_NOTE;
+  $('legend').textContent = DEFAULT_LEGEND;
+  $('chart-caption').textContent = DEFAULT_CAPTION;
+
+  for (const id of ['whole-average', 'average', 'peak', 'minimum']) $(id).textContent = '—';
+  $('average-note').textContent = DEFAULT_AVERAGE_NOTE;
+  $('peak-note').textContent = DEFAULT_PEAK_NOTE;
+  $('minimum-note').textContent = DEFAULT_MIN_NOTE;
+  setInteractiveCard('peak-card', null);
+  setInteractiveCard('minimum-card', null);
+
+  $('detail-text').textContent = DEFAULT_DETAIL_TEXT;
+  $('details').replaceChildren();
+  $('gop-panel').hidden = true;
+  $('gop-summary').textContent = '';
+  $('gop-body').replaceChildren();
+  $('gop-note').textContent = '';
+  for (const id of ['export-svg', 'export-json', 'export-csv']) $(id).disabled = true;
+  window.dispatchEvent(new CustomEvent('bitrate-clear'));
+}
+
 function onFileChanged() {
   cancelChartScroll();
   if (running) fail('Source changed. Start a new analysis.');
@@ -182,11 +255,12 @@ function onFileChanged() {
   $('analysis-progress').hidden = true;
   populatePairing(null, true);
   clearFileInfo();
+  clearResult();
 
   const file = $('file').files[0];
   $('file-name').textContent = file ? file.name : 'Drop a media file here';
   $('file-size').textContent = file
-    ? `${formatNumber(file.size / 1024 / 1024, 1)} MB · ready to inspect`
+    ? `${formatBytes(file.size)} · ready to inspect`
     : 'or click to browse';
   setStreamOptions(null, 'auto');
   if (!file) return;
@@ -243,6 +317,7 @@ function onAnalyze(event) {
     return;
   }
 
+  $('cache-note').hidden = true;
   moveFileInfoBelowEstimate();
   showProgress({ message: 'Starting local analysis…' });
   setStatus('analysing', 'Starting local analysis…');
@@ -254,7 +329,9 @@ function onAnalyze(event) {
           populatePairing(data.metadata);
           setStreamOptions(data.metadata, selection);
         } else if (data.type === 'result') {
+          hasScan = true;
           result = data.result;
+          zoom = null;
           showResult(result);
           finish();
           showProgress({ percent: 100, message: 'Analysis complete · 100%' });
@@ -339,11 +416,27 @@ function showMetrics(r) {
     const ties = range.count > 1 ? ` · first of ${range.count.toLocaleString()} equal values` : '';
     $(id + '-note').textContent =
       `${formatNumber(range.start, 3)}–${formatNumber(range.end, 3)} s${partial}${ties}`;
+    setInteractiveCard(id + '-card', range.start);
   }
   const gop = r.mode === 'gop';
   $('chart-title').textContent = gop ? 'GOP bitrate over time' : 'Bitrate over time';
   $('average-note').textContent =
     `${gop ? 'Time-weighted across' : 'Across'} ${r.points.length.toLocaleString()} ${gop ? 'GOPs' : 'second buckets'}`;
+}
+
+function setInteractiveCard(id, time) {
+  const card = $(id);
+  const active = time !== null && Number.isFinite(time);
+  card.classList.toggle('interactive', active);
+  if (active) {
+    card.dataset.intervalTime = String(time);
+    card.tabIndex = 0;
+    card.title = 'Click to highlight this interval on the chart';
+  } else {
+    delete card.dataset.intervalTime;
+    card.removeAttribute('tabindex');
+    card.removeAttribute('title');
+  }
 }
 
 function showMetric(id, value, unit) {
@@ -355,7 +448,7 @@ function showMetric(id, value, unit) {
 
 function showDetails(r) {
   $('detail-text').textContent =
-    `${r.total_packets.toLocaleString()} valid packets · ${formatNumber(r.total_bytes / 1e6)} MB of stream data · ${r.rejected_packets} rejected packets.`;
+    `${r.total_packets.toLocaleString()} valid packets · ${formatBytes(r.total_bytes)} of stream data · ${r.rejected_packets} rejected packets.`;
 
   const tracks = (r.selected_streams || [r.stream])
     .map((stream) => `#${stream.index} · ${stream.type} / ${stream.codec}`)
@@ -403,27 +496,49 @@ function showGopTable(r) {
   $('gop-summary').textContent =
     `${count} GOPs · duration ${formatNumber(duration.min, 3)}–${formatNumber(duration.max, 3)}s · average ${formatNumber(packets.mean, 1)} packets/GOP`;
   $('gop-body').replaceChildren(
-    ...r.points
-      .slice(0, MAX_TABLE_ROWS)
-      .map((point, i) =>
-        tableRow([
-          i + 1,
-          formatNumber(point.time, 3),
-          formatNumber(point.duration, 3),
-          point.packets,
-          formatNumber(point.bitrate_mbps, 3),
-        ]),
-      ),
+    ...r.points.slice(0, MAX_TABLE_ROWS).map((point, i) => {
+      const row = tableRow([
+        i + 1,
+        formatNumber(point.time, 3),
+        formatNumber(point.duration, 3),
+        point.packets,
+        formatNumber(point.bitrate_mbps, 3),
+      ]);
+      row.dataset.intervalTime = String(point.time);
+      row.tabIndex = 0;
+      row.title = 'Click to highlight this GOP on the chart';
+      return row;
+    }),
   );
   $('gop-note').textContent =
     r.points.length > MAX_TABLE_ROWS
-      ? 'Showing the first 500 GOPs. Exports include all GOPs.'
-      : 'Exports include all GOPs.';
+      ? 'Showing the first 500 GOPs. Click a row to highlight it on the chart; exports include all GOPs.'
+      : 'Click a row to highlight it on the chart. Exports include all GOPs.';
+}
+
+function spotlightChart(time) {
+  if (!result || !Number.isFinite(time)) return;
+  if (zoom && (time < zoom.start || time > zoom.end)) {
+    zoom = null;
+    redrawChart();
+  }
+  highlightInterval(time);
+}
+
+function setZoom(range) {
+  zoom = range;
+  redrawChart();
 }
 
 function redrawChart() {
   if (!result) return;
-  drawChart(result, { compare: $('compare').checked, filled: $('filled').checked });
+  $('reset-zoom').hidden = !zoom;
+  drawChart(result, {
+    compare: $('compare').checked,
+    filled: $('filled').checked,
+    zoom,
+    onZoom: setZoom,
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -469,11 +584,43 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
 }
 $('stream').addEventListener('change', updateMode);
 $('mode').addEventListener('change', updateMode);
+$('settings').addEventListener('change', onSettingsChanged);
 $('analysis-form').addEventListener('submit', onAnalyze);
 $('cancel').addEventListener('click', cancel);
 
 $('filled').addEventListener('change', redrawChart);
-$('compare').addEventListener('change', redrawChart);
+$('compare').addEventListener('change', () => {
+  zoom = null;
+  redrawChart();
+});
+$('reset-zoom').addEventListener('click', () => setZoom(null));
+
+for (const id of ['peak-card', 'minimum-card']) {
+  const activate = () => {
+    const time = Number($(id).dataset.intervalTime);
+    if (Number.isFinite(time)) spotlightChart(time);
+  };
+  $(id).addEventListener('click', activate);
+  $(id).addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activate();
+    }
+  });
+}
+
+$('gop-body').addEventListener('click', (event) => {
+  const row = event.target.closest('tr[data-interval-time]');
+  if (row) spotlightChart(Number(row.dataset.intervalTime));
+});
+$('gop-body').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const row = event.target.closest('tr[data-interval-time]');
+  if (!row) return;
+  event.preventDefault();
+  spotlightChart(Number(row.dataset.intervalTime));
+});
+
 // Redraw only when the chart's width changes. Mobile browsers resize the window as the address
 // bar hides while scrolling, which would otherwise redraw and close a tapped tooltip.
 new ResizeObserver(([entry]) => {
@@ -483,7 +630,7 @@ new ResizeObserver(([entry]) => {
   redrawChart();
 }).observe($('chart'));
 document.addEventListener('pointerdown', (event) => {
-  if (!event.target.closest('#chart')) hideTooltip();
+  if (!event.target.closest('#chart, #peak-card, #minimum-card, #gop-body')) hideTooltip();
 });
 
 $('export-json').addEventListener('click', () =>
@@ -492,7 +639,7 @@ $('export-json').addEventListener('click', () =>
 $('export-csv').addEventListener('click', exportCsv);
 $('export-svg').addEventListener('click', () =>
   downloadResult(
-    new XMLSerializer().serializeToString($('chart').querySelector('svg')),
+    serializeChartSvg(result, { compare: $('compare').checked }),
     'image/svg+xml',
     'svg',
   ),

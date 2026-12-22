@@ -1,5 +1,5 @@
 /** The "File information" panel: container and stream details as reported by FFprobe. */
-import { $, definitionItems, formatNumber } from './ui.js';
+import { $, definitionItems, formatBytes, formatNumber } from './ui.js';
 
 const NOT_REPORTED = 'Not reported';
 
@@ -16,7 +16,7 @@ export function showFileInfo(metadata, file) {
   $('file-summary').replaceChildren(
     ...definitionItems([
       ['File', file.name],
-      ['Size', `${file.size.toLocaleString()} bytes (${formatNumber(file.size / 1e6)} MB)`],
+      ['Size', `${file.size.toLocaleString()} bytes (${formatBytes(file.size)})`],
       ['Container', containerName],
       ['Duration', metadata.duration > 0 ? seconds(metadata.duration) : NOT_REPORTED],
       ['Reported overall bitrate', rate(container.bit_rate)],
@@ -60,6 +60,10 @@ function streamSection(stream) {
     ['Reported bitrate', rate(stream.bit_rate)],
     ['Duration', seconds(stream.duration)],
   ];
+  if (stream.language && stream.language.toLowerCase() !== 'und') {
+    entries.push(['Language', stream.language]);
+  }
+  if (stream.title) entries.push(['Title', stream.title]);
   if (stream.type === 'video') {
     entries.push(
       [
